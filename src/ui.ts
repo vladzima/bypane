@@ -407,7 +407,9 @@ export function createBypaneUi(
         ? "herdr"
         : store.session.startsWith("tmux-")
           ? "tmux"
-          : store.session.length > 16
+          : store.session.startsWith("ghostty-")
+            ? "ghostty"
+            : store.session.length > 16
             ? `${store.session.slice(0, 14)}…`
             : store.session
     const rightTag =
@@ -1454,7 +1456,7 @@ export function createBypaneUi(
               ["n  or  Ctrl+E", "Attach a note to the active surface"],
               ["s  or  Ctrl+S", "Push structured feedback back to agent pane"],
               ["o  or  Ctrl+O", "Open file/image on host (rex open / open)"],
-              ["g", "Jump focus to originating Rex/Herdr/tmux pane"],
+              ["g", "Jump focus to originating Rex/Herdr/tmux/Ghostty pane"],
               ["y", "Copy selected row / path / feedback to clipboard"],
               ["w  or  Ctrl+W", "Close active surface tab"],
               ["d", "Load interactive demo workspace"],

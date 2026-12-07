@@ -8,7 +8,7 @@ export const SKILL_MARKER =
 export const BYPANE_SKILL_MD = `---
 name: bypane
 description: >
-  Companion terminal pane beside the user's chat (auto-splits in Rex/Herdr/tmux).
+  Companion terminal pane beside the user's chat (auto-splits in Rex/Herdr/tmux/Ghostty).
   Load and use proactively BEFORE: presenting a multi-step plan or checklist,
   asking the user to review a file/README/diff/code snippet, showing a
   comparison table (3+ rows) or numeric chart, sharing a screenshot or binary
@@ -21,12 +21,12 @@ license: MIT
 # bypane
 
 \`bypane\` is a companion terminal pane shared between you and the user. Inside
-Rex, Herdr, or tmux, calling any \`bypane_*\` MCP tool or \`bypane\` CLI command auto-splits
+Rex, Herdr, tmux, or Ghostty (macOS), calling any \`bypane_*\` MCP tool or \`bypane\` CLI command auto-splits
 the pane beside chat without stealing focus.
 
 ## When to use bypane (instead of dumping into chat)
 
-Use \`bypane\` by default whenever the user is in Rex/Herdr/tmux and you are about to do
+Use \`bypane\` by default whenever the user is in Rex/Herdr/tmux/Ghostty and you are about to do
 any of the following:
 
 | Situation | Tool / Command | Why instead of chat |

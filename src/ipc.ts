@@ -175,7 +175,7 @@ export interface SendOptions {
 
 /**
  * Sends a request to the running `bypane` instance for `session`.
- * If no instance is running and `autoDock` is enabled inside Rex/tmux, automatically splits
+ * If no instance is running and `autoDock` is enabled inside Rex/Herdr/tmux/Ghostty, automatically splits
  * a companion pane, waits briefly for its socket, and retries.
  */
 export async function sendIpc(

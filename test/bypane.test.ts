@@ -13,12 +13,25 @@ import { evalExpr, evalNumber, evalSeriesValues, interpolateText } from "../src/
 import { sendIpc, startIpcServer } from "../src/ipc.ts"
 import { handleMcpToolCall } from "../src/mcp.ts"
 import { discoverMcpTargets, removeMcpTarget } from "../src/mcp-register.ts"
-import { canAutoDock, detectCallerOrigin, detectHerdrIdentity, resolveSessionKey } from "../src/multiplexer.ts"
+import {
+  autoDockPane,
+  canAutoDock,
+  detectCallerOrigin,
+  detectGhosttyIdentity,
+  detectHerdrIdentity,
+  focusOriginPane,
+  resolveSessionKey,
+  sendToOriginPane,
+  setGhosttyScriptRunner,
+} from "../src/multiplexer.ts"
 import { decodePng, isPngBuffer } from "../src/png.ts"
 import { runSetupWizard } from "../src/setup.ts"
 import { BYPANE_SKILL_MD, discoverSkillTargets, installSkillTo, removeSkillFrom } from "../src/skill.ts"
 import { WorkspaceStore } from "../src/state.ts"
 import { bypaneTheme, createBypaneUi } from "../src/ui.ts"
+
+// Keep tests hermetic when run inside a real Ghostty: never probe or split the developer's terminal.
+process.env.BYPANE_GHOSTTY = "0"
 
 test("PNG pure-TS decoder roundtrips generated demo PNG and renders via Kitty and half-blocks", () => {
   const png = createDemoPng(32, 20)
@@ -1142,4 +1155,85 @@ test("Herdr native detection resolves tab-scoped session, caller origin, auto-do
   }
 })
 
+test("Ghostty native detection probes the caller surface, scopes session per tab, docks, pushes back, and focuses", () => {
+  const prevEnv = {
+    BYPANE_SESSION: process.env.BYPANE_SESSION,
+    BYPANE_GHOSTTY: process.env.BYPANE_GHOSTTY,
+    BYPANE_GHOSTTY_TTY: process.env.BYPANE_GHOSTTY_TTY,
+    TERM_PROGRAM: process.env.TERM_PROGRAM,
+    TMUX: process.env.TMUX,
+    HERDR_ENV: process.env.HERDR_ENV,
+    HERDR_PANE_ID: process.env.HERDR_PANE_ID,
+    REX_BLOCK: process.env.REX_BLOCK,
+    REX_SERVER: process.env.REX_SERVER,
+  }
+  const dir = mkdtempSync(join(tmpdir(), "bypane-ghostty-"))
+  const ttyPath = join(dir, "tty")
+  writeFileSync(ttyPath, "")
+  const calls: { script: string; args: string[] }[] = []
+  // Fake Ghostty: two tabs; the agent's surface (T-AGENT) reflects whatever OSC 2 title was last written to its tty.
+  const titleOf = () => {
+    const raw = readFileSync(ttyPath, "utf8")
+    const m = [...raw.matchAll(/\x1b\]2;([^\x07]*)\x07/g)].pop()
+    return m ? m[1] : "✳ Claude Code"
+  }
+  setGhosttyScriptRunner((script, args) => {
+    calls.push({ script, args })
+    if (script.includes("repeat with w in windows")) {
+      return [
+        `win-1\ttab-A\tT-OTHER\tzsh`,
+        `win-1\ttab-B\tT-AGENT\t${titleOf()}`,
+      ].join("\n")
+    }
+    if (script.includes("split origin")) return "T-NEW"
+    if (script.includes("focused terminal")) return "win-1\ttab-A\tT-OTHER"
+    return ""
+  })
+  try {
+    for (const k of ["BYPANE_SESSION", "TMUX", "HERDR_ENV", "HERDR_PANE_ID", "REX_BLOCK", "REX_SERVER"]) delete process.env[k]
+    process.env.BYPANE_GHOSTTY = "1"
+    process.env.TERM_PROGRAM = "ghostty"
+    process.env.BYPANE_GHOSTTY_TTY = ttyPath
 
+    const id = detectGhosttyIdentity()
+    assert.deepEqual(id, { windowId: "win-1", tabId: "tab-B", terminalId: "T-AGENT" })
+    assert.equal(titleOf(), "✳ Claude Code", "probe title must be restored")
+    assert.equal(canAutoDock(), true)
+    assert.equal(resolveSessionKey(), "ghostty-tab-B")
+
+    const origin = detectCallerOrigin("agent")
+    assert.equal(origin.mux, "ghostty")
+    assert.equal(origin.paneId, "T-AGENT")
+
+    const docked = autoDockPane("ghostty-tab-B")
+    assert.equal(docked.ok, true)
+    assert.equal(docked.via, "ghostty")
+    const split = calls.find((c) => c.script.includes("split origin"))
+    assert.ok(split)
+    assert.equal(split.args[0], "T-AGENT")
+    assert.equal(split.args[1], "right")
+    assert.match(split.args[2] ?? "", /^'[^']+' .*'--session' 'ghostty-tab-B'$/)
+    assert.equal(split.args[4], "BYPANE_SESSION=ghostty-tab-B")
+
+    const sent = sendToOriginPane(origin, "[bypane · Plan]\r\nNote: hi")
+    assert.equal(sent.ok, true)
+    const input = calls.find((c) => c.script.includes("input text"))
+    assert.deepEqual(input?.args, ["T-AGENT", "[bypane · Plan]\nNote: hi\n\n"])
+
+    assert.equal(focusOriginPane(origin).ok, true)
+    assert.deepEqual(calls.find((c) => c.script.includes("to focus terminal"))?.args, ["T-AGENT"])
+
+    const store = new WorkspaceStore("ghostty-tab-B")
+    store.present({ kind: "markdown", title: "Plan", content: "# Hello Ghostty", origin })
+    const ui = createBypaneUi(store, "/tmp/ghostty-test.sock")
+    const app = createTestApp({ view: ui.view, keys: ui.keys, columns: 80, rows: 20, theme: bypaneTheme })
+    assert.ok((app.screen()[0] ?? "").includes("agent · ghostty"))
+  } finally {
+    setGhosttyScriptRunner(null)
+    rmSync(dir, { recursive: true, force: true })
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})

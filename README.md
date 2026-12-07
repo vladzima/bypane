@@ -120,14 +120,15 @@ npx @bypane/cli --demo
 bypane app examples/spring-studio.ts --id spring --title "Spring Studio"
 ```
 
-## Smooth Rex, Herdr & tmux Integration
+## Smooth Rex, Herdr, tmux & Ghostty Integration
 
-`bypane` works in any terminal and integrates natively with [Rex](https://superlogical.com/rex), [Herdr](https://herdr.dev), and tmux:
+`bypane` works in any terminal and integrates natively with [Rex](https://superlogical.com/rex), [Herdr](https://herdr.dev), tmux, and [Ghostty](https://ghostty.org) on macOS:
 
-- **Zero-setup auto-docking:** Splits a companion pane beside your chat (`rex split --focus=false`, `herdr pane split --no-focus`, or `tmux split-window -d`) the first time an agent pushes a tab, without stealing focus.
+- **Zero-setup auto-docking:** Splits a companion pane beside your chat (`rex split --focus=false`, `herdr pane split --no-focus`, `tmux split-window -d`, or a Ghostty AppleScript `split`) the first time an agent pushes a tab, without stealing focus.
 - **One-key remote open (`o`):** On a remote Linux devbox over Rex, pressing `o` on a PDF, screenshot, or video runs `rex open` to open it in your Mac's native app (falls back to `open`/`xdg-open` elsewhere).
-- **Direct push-back (`n`, `s`) and origin jump (`g`):** Each tab remembers which pane pushed it — feedback injects via `rex send`, `herdr pane send-text`, or `tmux send-keys`, and `g` jumps focus back (`rex focus`, `herdr agent/pane focus`, `tmux select-pane`).
-- **Per-window/tab isolation:** Each Rex window, Herdr tab, or tmux window gets its own `bypane` session automatically.
+- **Direct push-back (`n`, `s`) and origin jump (`g`):** Each tab remembers which pane pushed it — feedback injects via `rex send`, `herdr pane send-text`, `tmux send-keys`, or Ghostty `input text` (delivered as a bracketed paste, so nothing auto-submits), and `g` jumps focus back (`rex focus`, `herdr agent/pane focus`, `tmux select-pane`, Ghostty `focus`).
+- **Per-window/tab isolation:** Each Rex window, Herdr tab, tmux window, or Ghostty tab gets its own `bypane` session automatically.
+- **Ghostty notes:** Needs Ghostty 1.3+ on macOS (its AppleScript dictionary); macOS may ask once to let your terminal control Ghostty. bypane finds the agent's surface by briefly tagging its tty title, then restores it. Ghostty splits open 50/50 (`splitRatio` is not applied). Set `BYPANE_GHOSTTY=0` to opt out.
 
 ## Keyboard Shortcuts
 
@@ -137,7 +138,7 @@ bypane app examples/spring-studio.ts --id spring --title "Spring Studio"
 | `n` or `Ctrl+E` | Add a state- or quote-scoped note (`Enter` saves and sends immediately to chat) |
 | `s` or `Ctrl+S` | Push current state and any unsent notes straight into the agent pane |
 | `o` or `Ctrl+O` | Open the current file or image on your local machine (`rex open` / `open`) |
-| `g` | Jump focus back to the Rex, Herdr, or tmux pane that pushed the current tab |
+| `g` | Jump focus back to the Rex, Herdr, tmux, or Ghostty pane that pushed the current tab |
 | `1–9` / `[` `]` | Switch tabs (or click with mouse) |
 | `Tab` / `Shift+Tab` | Cycle focus across controls, checklists, filters, custom app widgets, and tabs |
 | `←` `→` / `↑` `↓` | Adjust sliders and segmented controls, step timeline stages, or scroll |
@@ -154,7 +155,7 @@ bypane app examples/spring-studio.ts --id spring --title "Spring Studio"
 
 ### Architecture & Performance
 
-`bypane` has zero third-party runtime dependencies beyond [`tui-sdk`](https://tui-sdk.dev). The live TUI pane, CLI commands, and MCP server communicate over a per-window Unix domain socket (scoped by Herdr tab, Rex window, tmux window, working directory, or `--session <name>`).
+`bypane` has zero third-party runtime dependencies beyond [`tui-sdk`](https://tui-sdk.dev). The live TUI pane, CLI commands, and MCP server communicate over a per-window Unix domain socket (scoped by Herdr tab, Rex window, tmux window, Ghostty tab, working directory, or `--session <name>`).
 
 Custom apps (`bypane app`) run in isolated Node 24 child processes with native TypeScript support and a module hook that resolves `"tui"`, `"tui/*"`, and `"bypane/primitives"` from any path or inline code string. Workers stream binary `Cells` buffers and incremental style tables over Node IPC, pause animation timers when inactive (0% background CPU), hot-reload on code changes, accept live state patches without restarting, and trap errors inside their own tab.
 

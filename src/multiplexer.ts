@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process"
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
+import { writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
 import type { SurfaceOrigin } from "./types.ts"
@@ -105,6 +106,214 @@ export function detectTmuxWindow(): { windowId: string; paneId: string } | null 
   return null
 }
 
+export interface GhosttyIdentity {
+  windowId?: string
+  tabId: string
+  terminalId: string
+}
+
+export type GhosttyScriptRunner = (script: string, args: string[]) => string
+
+const defaultGhosttyRunner: GhosttyScriptRunner = (script, args) =>
+  execFileSync("osascript", ["-", ...args], {
+    input: script,
+    encoding: "utf8",
+    timeout: 4000,
+    stdio: ["pipe", "pipe", "pipe"],
+  }).trim()
+
+let ghosttyRunner: GhosttyScriptRunner = defaultGhosttyRunner
+let cachedGhostty: GhosttyIdentity | null | undefined
+
+/** Test hook: replace the AppleScript runner (pass `null` to restore `osascript`). Clears cached identity. */
+export function setGhosttyScriptRunner(runner: GhosttyScriptRunner | null): void {
+  ghosttyRunner = runner ?? defaultGhosttyRunner
+  cachedGhostty = undefined
+}
+
+/**
+ * True when running directly inside Ghostty on macOS (not nested in tmux/Herdr/Rex), where
+ * Ghostty's AppleScript dictionary (1.3+) can split, focus, and type into terminal surfaces.
+ * Set `BYPANE_GHOSTTY=0` to opt out.
+ */
+export function isGhosttyHost(): boolean {
+  if (process.env.BYPANE_GHOSTTY === "0") return false
+  if (process.platform !== "darwin" && process.env.BYPANE_GHOSTTY !== "1") return false
+  if (process.env.TMUX || process.env.HERDR_ENV === "1" || process.env.HERDR_PANE_ID) return false
+  if (process.env.REX_BLOCK || process.env.REX_SERVER) return false
+  return process.env.TERM_PROGRAM === "ghostty" || process.env.BYPANE_GHOSTTY === "1"
+}
+
+// Note: inside \`tell application "Ghostty"\`, the bare word \`tab\` names Ghostty's tab class, so use a separator variable.
+const GHOSTTY_LIST_SCRIPT = `
+set sep to character id 9
+tell application "Ghostty"
+  set out to ""
+  repeat with w in windows
+    set wid to id of w
+    repeat with t in tabs of w
+      set tid to id of t
+      repeat with term in terminals of t
+        set out to out & wid & sep & tid & sep & (id of term) & sep & (name of term) & linefeed
+      end repeat
+    end repeat
+  end repeat
+  return out
+end tell
+`
+
+const GHOSTTY_FOCUSED_SCRIPT = `
+set sep to character id 9
+tell application "Ghostty"
+  set w to front window
+  set t to selected tab of w
+  return (id of w) & sep & (id of t) & sep & (id of focused terminal of t)
+end tell
+`
+
+interface GhosttyTerminalRow {
+  windowId: string
+  tabId: string
+  terminalId: string
+  name: string
+}
+
+function listGhosttyTerminals(): GhosttyTerminalRow[] {
+  const out = ghosttyRunner(GHOSTTY_LIST_SCRIPT, [])
+  const rows: GhosttyTerminalRow[] = []
+  for (const line of out.split(/\r?\n/)) {
+    if (!line.trim()) continue
+    const [windowId = "", tabId = "", terminalId = "", ...rest] = line.split("\t")
+    if (terminalId) rows.push({ windowId, tabId, terminalId, name: rest.join("\t") })
+  }
+  return rows
+}
+
+/**
+ * Finds the controlling tty of this process or its nearest ancestor (MCP servers and agent
+ * tool shells usually have none; the agent process that spawned them does).
+ */
+function findControllingTty(): string | null {
+  let pid = process.pid
+  for (let depth = 0; depth < 8 && pid > 1; depth++) {
+    let out: string
+    try {
+      out = execFileSync("ps", ["-o", "ppid=,tty=", "-p", String(pid)], {
+        encoding: "utf8",
+        timeout: 1500,
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim()
+    } catch {
+      return null
+    }
+    const [ppidRaw, tty] = out.split(/\s+/)
+    if (tty && tty !== "??" && tty !== "-") return tty.startsWith("/dev/") ? tty : `/dev/${tty}`
+    pid = Number(ppidRaw)
+    if (!Number.isFinite(pid)) return null
+  }
+  return null
+}
+
+function writeTitle(ttyPath: string, title: string): void {
+  writeFileSync(ttyPath, `\x1b]2;${title.replace(/[\x00-\x1f\x7f]/g, "")}\x07`)
+}
+
+/**
+ * Identifies which Ghostty terminal surface hosts this process: briefly sets a unique OSC 2
+ * title on the caller's tty, finds the surface carrying it via AppleScript, then restores the
+ * previous title. Falls back to the focused terminal of the front window.
+ */
+export function detectGhosttyIdentity(): GhosttyIdentity | null {
+  if (cachedGhostty !== undefined) return cachedGhostty
+  if (!isGhosttyHost()) {
+    cachedGhostty = null
+    return null
+  }
+
+  const tty = process.env.BYPANE_GHOSTTY_TTY || findControllingTty()
+  if (tty) {
+    try {
+      const before = listGhosttyTerminals()
+      const marker = `bypane-probe-${randomBytes(4).toString("hex")}`
+      writeTitle(tty, marker)
+      let hit: GhosttyTerminalRow | undefined
+      try {
+        for (let attempt = 0; attempt < 6 && !hit; attempt++) {
+          if (attempt > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 40)
+          hit = listGhosttyTerminals().find((r) => r.name === marker)
+        }
+      } finally {
+        const previous = hit ? before.find((r) => r.terminalId === hit?.terminalId)?.name : undefined
+        try {
+          writeTitle(tty, previous && !previous.startsWith("bypane-probe-") ? previous : "")
+        } catch {
+          // Title restore is best-effort.
+        }
+      }
+      if (hit) {
+        cachedGhostty = { windowId: hit.windowId || undefined, tabId: hit.tabId, terminalId: hit.terminalId }
+        return cachedGhostty
+      }
+    } catch {
+      // Fall through to the focused-terminal heuristic.
+    }
+  }
+
+  try {
+    const [windowId = "", tabId = "", terminalId = ""] = ghosttyRunner(GHOSTTY_FOCUSED_SCRIPT, []).split("\t")
+    if (terminalId && tabId) {
+      // Not cached: focus can move, so a later call may resolve the real caller via the probe.
+      return { windowId: windowId || undefined, tabId, terminalId }
+    }
+  } catch {
+    // Ghostty AppleScript unavailable (older Ghostty or Automation permission denied).
+  }
+  cachedGhostty = null
+  return null
+}
+
+const GHOSTTY_SPLIT_SCRIPT = `
+on run argv
+  set originId to item 1 of argv
+  set dirName to item 2 of argv
+  set cmd to item 3 of argv
+  set cwd to item 4 of argv
+  set envLine to item 5 of argv
+  tell application "Ghostty"
+    set origin to terminal id originId
+    set cfg to new surface configuration
+    set command of cfg to cmd
+    set initial working directory of cfg to cwd
+    set environment variables of cfg to {envLine}
+    if dirName is "left" then
+      set newTerm to split origin direction left with configuration cfg
+    else if dirName is "down" then
+      set newTerm to split origin direction down with configuration cfg
+    else if dirName is "up" then
+      set newTerm to split origin direction up with configuration cfg
+    else
+      set newTerm to split origin direction right with configuration cfg
+    end if
+    -- The new split grabs focus asynchronously; hand it back to the agent pane once it settles.
+    delay 0.15
+    focus origin
+    return id of newTerm
+  end tell
+end run
+`
+
+const GHOSTTY_INPUT_SCRIPT = `
+on run argv
+  tell application "Ghostty" to input text (item 2 of argv) to terminal id (item 1 of argv)
+end run
+`
+
+const GHOSTTY_FOCUS_SCRIPT = `
+on run argv
+  tell application "Ghostty" to focus terminal id (item 1 of argv)
+end run
+`
+
 function sanitizeKey(raw: string): string {
   return raw.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 72)
 }
@@ -115,7 +324,8 @@ function sanitizeKey(raw: string): string {
  * 2. current Herdr tab (`HERDR_TAB_ID` / `HERDR_PANE_ID`)
  * 3. current Rex window (`rex whoami --json` -> `window_id`)
  * 4. current tmux window (`session_id:window_id`)
- * 5. stable short hash of `$PWD`
+ * 5. current Ghostty tab (AppleScript, macOS)
+ * 6. stable short hash of `$PWD`
  */
 export function resolveSessionKey(explicit?: string): string {
   const chosen = explicit || process.env.BYPANE_SESSION
@@ -131,6 +341,9 @@ export function resolveSessionKey(explicit?: string): string {
 
   const tmux = detectTmuxWindow()
   if (tmux?.windowId) return `tmux-${sanitizeKey(tmux.windowId)}`
+
+  const ghostty = detectGhosttyIdentity()
+  if (ghostty?.tabId) return `ghostty-${sanitizeKey(ghostty.tabId)}`
 
   const cwdHash = createHash("sha256").update(process.cwd()).digest("hex").slice(0, 12)
   return `cwd-${cwdHash}`
@@ -164,6 +377,15 @@ export function detectCallerOrigin(label?: string): SurfaceOrigin {
       cwd: process.cwd(),
     }
   }
+  const ghostty = detectGhosttyIdentity()
+  if (ghostty?.terminalId) {
+    return {
+      mux: "ghostty",
+      paneId: ghostty.terminalId,
+      label,
+      cwd: process.cwd(),
+    }
+  }
   return {
     mux: "standalone",
     label,
@@ -192,16 +414,17 @@ export function canAutoDock(): boolean {
       process.env.HERDR_PANE_ID ||
       process.env.REX_BLOCK ||
       process.env.REX_SERVER ||
-      process.env.TMUX,
+      process.env.TMUX ||
+      isGhosttyHost(),
   )
 }
 
 /**
- * Auto-splits a companion pane in Herdr, Rex, or tmux without stealing focus from the agent pane.
+ * Auto-splits a companion pane in Herdr, Rex, tmux, or Ghostty without stealing focus from the agent pane.
  */
 export function autoDockPane(
   session: string,
-): { ok: boolean; via?: "herdr" | "rex" | "tmux"; error?: string } {
+): { ok: boolean; via?: "herdr" | "rex" | "tmux" | "ghostty"; error?: string } {
   const cfg = loadConfig()
   const launch = selfLaunchArgs(session)
 
@@ -313,7 +536,34 @@ export function autoDockPane(
     }
   }
 
-  return { ok: false, error: "Not inside Herdr, Rex, or tmux; start `bypane` in another split." }
+  if (isGhosttyHost()) {
+    const ghostty = detectGhosttyIdentity()
+    if (!ghostty) {
+      return {
+        ok: false,
+        error:
+          "Ghostty AppleScript unavailable (needs Ghostty 1.3+ and Automation permission for your terminal to control Ghostty)",
+      }
+    }
+    try {
+      const direction =
+        cfg.splitDirection === "below" ? "down" : cfg.splitDirection === "above" ? "up" : cfg.splitDirection
+      // Ghostty already runs custom commands as `exec -l <command>`, so pass the bare command line.
+      const commandLine = [launch.cmd, ...launch.args].map(shellQuote).join(" ")
+      ghosttyRunner(GHOSTTY_SPLIT_SCRIPT, [
+        ghostty.terminalId,
+        direction,
+        commandLine,
+        process.cwd(),
+        `BYPANE_SESSION=${session}`,
+      ])
+      return { ok: true, via: "ghostty" }
+    } catch (err) {
+      return { ok: false, error: `ghostty split failed: ${(err as Error).message}` }
+    }
+  }
+
+  return { ok: false, error: "Not inside Herdr, Rex, tmux, or Ghostty; start `bypane` in another split." }
 }
 
 /**
@@ -405,11 +655,21 @@ export function sendToOriginPane(
     }
   }
 
+  if (mux === "ghostty" && paneId) {
+    try {
+      // Normalize CRLF -> LF so we never send raw CR (Enter) into raw-mode agent composers.
+      ghosttyRunner(GHOSTTY_INPUT_SCRIPT, [paneId, payload.replace(/\r\n?/g, "\n")])
+      return { ok: true, via: "ghostty input text" }
+    } catch (err) {
+      return { ok: false, via: "ghostty input text", error: (err as Error).message }
+    }
+  }
+
   return { ok: false, via: "clipboard", error: "No originating mux pane" }
 }
 
 /**
- * Jumps focus back to the originating Herdr/Rex/tmux pane.
+ * Jumps focus back to the originating Herdr/Rex/tmux/Ghostty pane.
  */
 export function focusOriginPane(
   origin: SurfaceOrigin | undefined,
@@ -478,6 +738,14 @@ export function focusOriginPane(
       return { ok: true, via: "tmux select-pane" }
     } catch (err) {
       return { ok: false, via: "tmux select-pane", error: (err as Error).message }
+    }
+  }
+  if (origin?.mux === "ghostty" && origin.paneId) {
+    try {
+      ghosttyRunner(GHOSTTY_FOCUS_SCRIPT, [origin.paneId])
+      return { ok: true, via: "ghostty focus" }
+    } catch (err) {
+      return { ok: false, via: "ghostty focus", error: (err as Error).message }
     }
   }
   return { ok: false, via: "none", error: "No originating pane recorded" }
