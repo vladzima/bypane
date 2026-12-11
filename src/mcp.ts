@@ -19,9 +19,9 @@ function readPackageVersion(): string {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
       version?: string
     }
-    return typeof pkg.version === "string" ? pkg.version : "0.5.0"
+    return typeof pkg.version === "string" ? pkg.version : "0.6.0"
   } catch {
-    return "0.5.0"
+    return "0.6.0"
   }
 }
 
@@ -38,7 +38,7 @@ const TOOLS: McpToolDef[] = [
   {
     name: "bypane_present",
     description:
-      "Show or update a visual surface in the user's companion bypane terminal pane (auto-opens a split pane in Rex, Herdr, tmux, or Ghostty if not running). Supports markdown (with interactive checkboxes), file (code/text/binary QuickLook), image (inline PNG), table, chart (braille), log, and ui (declarative composable generative TUI with sliders, timelines, meters, toggles, charts, and reactive state).",
+      "Show or update a visual surface in the user's companion bypane terminal pane (auto-opens a split pane in phux, Rex, Herdr, tmux, or Ghostty if not running). Supports markdown (with interactive checkboxes), file (code/text/binary QuickLook), image (inline PNG), table, chart (braille), log, and ui (declarative composable generative TUI with sliders, timelines, meters, toggles, charts, and reactive state).",
     inputSchema: {
       type: "object",
       required: ["kind"],

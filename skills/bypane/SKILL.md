@@ -14,7 +14,7 @@ license: MIT
 # bypane
 
 `bypane` is a companion terminal pane shared between you and the user. Inside
-Rex, Herdr, tmux, or Ghostty (macOS), calling any `bypane_*` MCP tool or `bypane` CLI command auto-splits
+phux, Rex, Herdr, tmux, or Ghostty (macOS), calling any `bypane_*` MCP tool or `bypane` CLI command auto-splits
 the pane beside chat without stealing focus.
 
 ## When to use bypane (instead of dumping into chat)

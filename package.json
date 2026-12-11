@@ -1,6 +1,6 @@
 {
   "name": "@bypane/cli",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A companion terminal pane beside your coding agent for interactive plans, checklists, QuickLook files/images, tables, charts, decisions, and one-key feedback push-back.",
   "type": "module",
   "license": "MIT",
@@ -23,7 +23,10 @@
     "codex",
     "opencode",
     "rex",
+    "herdr",
     "tmux",
+    "ghostty",
+    "phux",
     "tui-sdk"
   ],
   "bin": {

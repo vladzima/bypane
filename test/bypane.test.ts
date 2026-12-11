@@ -135,7 +135,7 @@ test("Markdown surface syncs checklist toggles, saves notes, and sends structure
 })
 
 test("phux touch footer opens notes and pastes without implying submit", () => {
-  const store = new WorkspaceStore("test-phux-touch")
+  const store = new WorkspaceStore("phux-0123456789abcdef0123")
   store.present({
     kind: "markdown", title: "Plan", content: "# Review",
     origin: { mux: "phux", paneId: "@1", phux: { socket: "/tmp/phux", paneKey: "fake", instance: "1:1" } },
@@ -145,6 +145,8 @@ test("phux touch footer opens notes and pastes without implying submit", () => {
     onSendFeedback: (_surface, summary) => { sent.push(summary); return { ok: true, via: "phux paste" } },
   })
   const app = createTestApp({ columns: 36, rows: 22, mouse: true, theme: bypaneTheme, view: ui.view, keys: ui.keys })
+  const header = app.screen()[0] ?? ""
+  assert.ok(header.includes("1 surface · phux"), `Expected '1 surface · phux' badge in header, got: ${header}`)
   function tapLabel(label: string) {
     const rows = app.screen()
     const y = rows.findIndex((row) => row.includes(label))
@@ -1159,6 +1161,8 @@ test("bypane setup automatically registers and cleanly removes MCP across Claude
 test("Herdr native detection resolves tab-scoped session, caller origin, auto-dock, and header badge", () => {
   const prevEnv = {
     BYPANE_SESSION: process.env.BYPANE_SESSION,
+    PHUX_TERMINAL_ID: process.env.PHUX_TERMINAL_ID,
+    PHUX_SOCKET: process.env.PHUX_SOCKET,
     HERDR_ENV: process.env.HERDR_ENV,
     HERDR_WORKSPACE_ID: process.env.HERDR_WORKSPACE_ID,
     HERDR_TAB_ID: process.env.HERDR_TAB_ID,
@@ -1166,6 +1170,8 @@ test("Herdr native detection resolves tab-scoped session, caller origin, auto-do
   }
   try {
     delete process.env.BYPANE_SESSION
+    delete process.env.PHUX_TERMINAL_ID
+    delete process.env.PHUX_SOCKET
     process.env.HERDR_ENV = "1"
     process.env.HERDR_WORKSPACE_ID = "w2"
     process.env.HERDR_TAB_ID = "w2:t3"
@@ -1203,6 +1209,8 @@ test("Ghostty native detection probes the caller surface, scopes session per tab
     BYPANE_GHOSTTY: process.env.BYPANE_GHOSTTY,
     BYPANE_GHOSTTY_TTY: process.env.BYPANE_GHOSTTY_TTY,
     TERM_PROGRAM: process.env.TERM_PROGRAM,
+    PHUX_TERMINAL_ID: process.env.PHUX_TERMINAL_ID,
+    PHUX_SOCKET: process.env.PHUX_SOCKET,
     TMUX: process.env.TMUX,
     HERDR_ENV: process.env.HERDR_ENV,
     HERDR_PANE_ID: process.env.HERDR_PANE_ID,
@@ -1232,7 +1240,7 @@ test("Ghostty native detection probes the caller surface, scopes session per tab
     return ""
   })
   try {
-    for (const k of ["BYPANE_SESSION", "TMUX", "HERDR_ENV", "HERDR_PANE_ID", "REX_BLOCK", "REX_SERVER"]) delete process.env[k]
+    for (const k of ["BYPANE_SESSION", "PHUX_TERMINAL_ID", "PHUX_SOCKET", "TMUX", "HERDR_ENV", "HERDR_PANE_ID", "REX_BLOCK", "REX_SERVER"]) delete process.env[k]
     process.env.BYPANE_GHOSTTY = "1"
     process.env.TERM_PROGRAM = "ghostty"
     process.env.BYPANE_GHOSTTY_TTY = ttyPath

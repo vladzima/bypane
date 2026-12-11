@@ -135,7 +135,7 @@ export function loadDemoSurfaces(store: WorkspaceStore): void {
     focus: true,
     origin: { mux: "standalone", label: "demo-agent" },
     content: [
-      "# bypane v0.5 Release Checklist",
+      "# bypane v0.6 Release Checklist",
       "",
       "Drag-select any phrase to quote-comment with **`n`**, toggle tasks with **Space** (or click), or press **`s`** to push feedback straight back to your agent pane.",
       "",

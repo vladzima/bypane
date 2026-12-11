@@ -56,8 +56,8 @@ Usage:
   bypane list | state [id] | close [id] | demo   Inspect or manage active workspace
 
 Global flags:
-  --session, -s <name>   Override workspace session key (default: Herdr/Rex/tmux window, Ghostty tab, or cwd hash)
-  --no-dock              Do not auto-split a Herdr/Rex/tmux/Ghostty pane when bypane isn't running
+  --session, -s <name>   Override workspace session key (default: phux session, Herdr/Rex/tmux window, Ghostty tab, or cwd hash)
+  --no-dock              Do not auto-split a phux/Herdr/Rex/tmux/Ghostty pane when bypane isn't running
   --help, -h             Show this help
 `
 

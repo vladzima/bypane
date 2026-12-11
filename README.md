@@ -133,34 +133,16 @@ npx @bypane/cli --demo
 bypane app examples/spring-studio.ts --id spring --title "Spring Studio"
 ```
 
-## phux integration
+## Smooth Rex, Herdr, tmux, Ghostty & phux Integration
 
-Run `bypane setup` from a [phux](https://github.com/no-phux/phux) pane, or run
-`bypane md 'Review this plan'` to try auto-dock directly. Keep `phux` and `node`
-on the pane's `PATH`. New surfaces open a companion to the right or below the
-origin without moving client focus. Panes in one phux session share the companion;
-other sessions and local phux server sockets are isolated. `--session` still
-explicitly overrides automatic grouping.
+`bypane` works in any terminal and integrates natively with [Rex](https://superlogical.com/rex), [Herdr](https://herdr.dev), tmux, [Ghostty](https://ghostty.org) on macOS, and [phux](https://github.com/no-phux/phux):
 
-Feedback goes back through `phux paste --untrusted` to the recorded origin, not the
-focused pane. It is pasted on a single line (line breaks become ` · `); Enter is
-never sent. Feedback is refused if the originating pane is gone or its process
-has changed. Use your phux client's pane controls to return to the origin: `g`
-cannot choose a phux client to focus. In Rune mobile builds with companion
-support, turn on **Settings → Labs → bypane companion** for a one-tap shortcut
-to open bypane and return to its launch pane. Inside
-bypane, tap **Note** or **Paste to origin** in the footer. Auto-dock does not
-support left or above.
-
-## Smooth Rex, Herdr, tmux & Ghostty Integration
-
-`bypane` works in any terminal and integrates natively with [Rex](https://superlogical.com/rex), [Herdr](https://herdr.dev), tmux, and [Ghostty](https://ghostty.org) on macOS:
-
-- **Zero-setup auto-docking:** Splits a companion pane beside your chat (`rex split --focus=false`, `herdr pane split --no-focus`, `tmux split-window -d`, or a Ghostty AppleScript `split`) the first time an agent pushes a tab, without stealing focus.
+- **Zero-setup auto-docking:** Splits a companion pane beside your chat (`rex split --focus=false`, `herdr pane split --no-focus`, `tmux split-window -d`, Ghostty AppleScript `split`, or `phux spawn` right/below) the first time an agent pushes a tab, without stealing focus.
 - **One-key remote open (`o`):** On a remote Linux devbox over Rex, pressing `o` on a PDF, screenshot, or video runs `rex open` to open it in your Mac's native app (falls back to `open`/`xdg-open` elsewhere).
-- **Direct push-back (`n`, `s`) and origin jump (`g`):** Each tab remembers which pane pushed it — feedback injects via `rex send`, `herdr pane send-text`, `tmux send-keys`, or Ghostty `input text` (delivered as a bracketed paste, so nothing auto-submits), and `g` jumps focus back (`rex focus`, `herdr agent/pane focus`, `tmux select-pane`, Ghostty `focus`).
-- **Per-window/tab isolation:** Each Rex window, Herdr tab, tmux window, or Ghostty tab gets its own `bypane` session automatically.
+- **Direct push-back (`n`, `s`) and origin jump (`g`):** Each tab remembers which pane pushed it — feedback injects via `rex send`, `herdr pane send-text`, `tmux send-keys`, Ghostty `input text`, or `phux paste --untrusted` (delivered without auto-submitting), and `g` jumps focus back on Rex, Herdr, tmux, and Ghostty (`rex focus`, `herdr agent/pane focus`, `tmux select-pane`, Ghostty `focus`).
+- **Per-window/session isolation:** Each Rex window, Herdr tab, tmux window, Ghostty tab, or phux session + server socket gets its own `bypane` session automatically (`--session` still overrides grouping).
 - **Ghostty notes:** Needs Ghostty 1.3+ on macOS (its AppleScript dictionary); macOS may ask once to let your terminal control Ghostty. bypane finds the agent's surface by briefly tagging its tty title, then restores it. Ghostty splits open 50/50 (`splitRatio` is not applied). Set `BYPANE_GHOSTTY=0` to opt out.
+- **phux notes:** Keep `phux` and `node` on the pane's `PATH`. Auto-dock supports right and below splits only (not left/above). Feedback is pasted onto a single line (` · ` separators) to the recorded origin without Enter, and refused if the origin pane closed or its process restarted. Use your phux client's pane controls instead of `g`. In Rune mobile builds with companion support, turn on **Settings → Labs → bypane companion** for a one-tap toggle back and forth, and tap **+ Note** or **Paste to origin** in the footer.
 
 ## Keyboard Shortcuts
 
@@ -170,7 +152,7 @@ support left or above.
 | `n` or `Ctrl+E` | Add a state- or quote-scoped note (`Enter` saves and sends immediately to chat) |
 | `s` or `Ctrl+S` | Push current state and any unsent notes straight into the agent pane |
 | `o` or `Ctrl+O` | Open the current file or image on your local machine (`rex open` / `open`) |
-| `g` | Jump focus back to the Rex, Herdr, tmux, or Ghostty pane that pushed the current tab |
+| `g` | Jump focus back to the origin pane (Rex, Herdr, tmux, Ghostty) |
 | `1–9` / `[` `]` | Switch tabs (or click with mouse) |
 | `Tab` / `Shift+Tab` | Cycle focus across controls, checklists, filters, custom app widgets, and tabs |
 | `←` `→` / `↑` `↓` | Adjust sliders and segmented controls, step timeline stages, or scroll |

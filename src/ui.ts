@@ -413,17 +413,19 @@ export function createBypaneUi(
     const mutedStyle = frame.theme.muted
     text(frame, rect.x + 1, rect.y, brand, accentStyle, rect)
 
-    const shortSession = store.session.startsWith("rex-")
-      ? "rex"
-      : store.session.startsWith("herdr-")
-        ? "herdr"
-        : store.session.startsWith("tmux-")
-          ? "tmux"
-          : store.session.startsWith("ghostty-")
-            ? "ghostty"
-            : store.session.length > 16
-            ? `${store.session.slice(0, 14)}…`
-            : store.session
+    const shortSession = store.session.startsWith("phux-")
+      ? "phux"
+      : store.session.startsWith("rex-")
+        ? "rex"
+        : store.session.startsWith("herdr-")
+          ? "herdr"
+          : store.session.startsWith("tmux-")
+            ? "tmux"
+            : store.session.startsWith("ghostty-")
+              ? "ghostty"
+              : store.session.length > 16
+                ? `${store.session.slice(0, 14)}…`
+                : store.session
     const rightTag =
       active?.origin?.label
         ? `${active.origin.label} · ${shortSession}`
