@@ -557,6 +557,22 @@ async function main(): Promise<void> {
     return
   }
 
+  if (parsed.command === "hook") {
+    const harnessRaw = (parsed.positionals[0] || "claude").toLowerCase()
+    const harness: HookTargetId =
+      harnessRaw === "codex" || harnessRaw === "agy" || harnessRaw === "opencode" ? harnessRaw : "claude"
+    try {
+      const raw = await readStdinAll()
+      await ingestHookPayload(harness, raw, strFlag(parsed.flags, "session"))
+    } catch {
+      // Fail open so a hook never interrupts an agent turn.
+    }
+    if (harness === "agy") {
+      process.stdout.write("{}\n")
+    }
+    return
+  }
+
   const session = resolveSessionKey(strFlag(parsed.flags, "session"))
   const autoDock = !parsed.flags["no-dock"]
   const focus = !parsed.flags["no-focus"]
@@ -600,22 +616,6 @@ async function main(): Promise<void> {
   if (parsed.command === "hooks") {
     const code = runHooksSubcommand(parsed.positionals[0], parsed.flags, undefined, parsed.positionals.slice(1))
     if (code !== 0) process.exit(code)
-    return
-  }
-
-  if (parsed.command === "hook") {
-    const harnessRaw = (parsed.positionals[0] || "claude").toLowerCase()
-    const harness: HookTargetId =
-      harnessRaw === "codex" || harnessRaw === "agy" || harnessRaw === "opencode" ? harnessRaw : "claude"
-    try {
-      const raw = await readStdinAll()
-      await ingestHookPayload(harness, raw, strFlag(parsed.flags, "session"))
-    } catch {
-      // Fail open so a hook never interrupts an agent turn.
-    }
-    if (harness === "agy") {
-      process.stdout.write("{}\n")
-    }
     return
   }
 

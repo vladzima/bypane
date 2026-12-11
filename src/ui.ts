@@ -1323,9 +1323,33 @@ export function createBypaneUi(
     if (noteArea && notesRows > 0) drawNotesStrip(frame, noteArea, surface)
   }
 
+  function openNote(frame: Frame) {
+    noteDraft = ""
+    noteDialogOpen = true
+    frame.focused = ""
+  }
+
+  function drawPhuxActions(frame: Frame, rect: Rect, active: Surface) {
+    const width = Math.floor((rect.columns - 3) / 2)
+    const actions = [
+      { title: "+ Note", run: () => openNote(frame) },
+      { title: active.origin?.phux ? "Paste to origin" : "Copy feedback", run: () => triggerSendFeedback(frame, active) },
+    ]
+    actions.forEach(({ title, run }, index) => {
+      const hit = { x: rect.x + 1 + index * (width + 1), y: rect.y + 1, columns: width, rows: 2 }
+      const label = truncate(title, width)
+      text(frame, hit.x + Math.floor((width - label.length) / 2), hit.y, label, frame.theme.primary, hit)
+      if (frame.mouse) {
+        frame.regions.push({ rect: hit, owner: frame.owner, trapped: frame.trapDepth > 0, press: run, mouse: null })
+      }
+    })
+  }
+
   function drawFooter(frame: Frame, rect: Rect, active: Surface | undefined) {
     rule(frame, rect.y, rect)
-    const barY = rect.y + 1
+    const actions = active?.origin?.mux === "phux" && rect.rows >= 4
+    if (actions && active) drawPhuxActions(frame, rect, active)
+    const barY = rect.y + (actions ? 3 : 1)
     if (barY >= rect.y + rect.rows) return
 
     const now = Date.now()
@@ -1360,7 +1384,7 @@ export function createBypaneUi(
           hints.push("Ctrl+E note", "Ctrl+S send", "Ctrl+W close", "?")
         } else {
           hints.push("n note", "s send")
-          if (active.origin?.paneId) hints.push("g origin")
+          if (active.origin?.paneId && active.origin.mux !== "phux") hints.push("g origin")
           hints.push("w close", "?")
         }
       }
@@ -1470,7 +1494,7 @@ export function createBypaneUi(
               ["n  or  Ctrl+E", "Attach a note to the active surface"],
               ["s  or  Ctrl+S", "Push structured feedback back to agent pane"],
               ["o  or  Ctrl+O", "Open file/image on host (rex open / open)"],
-              ["g", "Jump focus to originating Rex/Herdr/tmux/Ghostty pane"],
+              ["g", "Jump to origin on supported multiplexers"],
               ["y", "Copy selected row / path / feedback to clipboard"],
               ["w  or  Ctrl+W", "Close active surface tab"],
               ["d", "Load interactive demo workspace"],
@@ -1491,7 +1515,8 @@ export function createBypaneUi(
     const active = store.activeSurface()
     appHost.reconcile(active?.id ?? "")
     const headerRows = store.surfaces.length > 0 ? 3 : 2
-    const [headerRect, bodyRect, footerRect] = split(frame.rect, "rows", [headerRows, -1, 2])
+    const footerRows = active?.origin?.mux === "phux" && frame.rect.rows >= 14 && frame.rect.columns >= 20 ? 4 : 2
+    const [headerRect, bodyRect, footerRect] = split(frame.rect, "rows", [headerRows, -1, footerRows])
 
     if (headerRect) drawHeader(frame, headerRect, active)
 
@@ -1558,10 +1583,19 @@ export function createBypaneUi(
           if (n.sentAt === undefined) n.sentAt = now
         }
       }
-      store.setToast(singleNote ? `Sent note via ${res.via}` : `Sent feedback via ${res.via}`, "success")
+      store.setToast(
+        res.via === "phux paste" ? "Pasted in origin · not submitted"
+          : singleNote ? `Sent note via ${res.via}` : `Sent feedback via ${res.via}`,
+        "success",
+      )
     } else {
       frame.copy(summary)
-      store.setToast("Copied feedback to clipboard (no mux origin pane)", "info")
+      store.setToast(
+        active.origin?.mux === "phux" && active.origin.phux
+          ? "Paste not confirmed · feedback copied"
+          : "Copied feedback to clipboard (no mux origin pane)",
+        "info",
+      )
     }
   }
 
@@ -1673,9 +1707,7 @@ export function createBypaneUi(
       return true
     }
     if (ch === "n" && active) {
-      noteDraft = ""
-      noteDialogOpen = true
-      frame.focused = ""
+      openNote(frame)
       return true
     }
     if (ch === "s" && active) {

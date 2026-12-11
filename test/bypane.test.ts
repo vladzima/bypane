@@ -134,6 +134,33 @@ test("Markdown surface syncs checklist toggles, saves notes, and sends structure
   assert.ok(app.copied().join("\n").includes("- [2/2 checked] Looks ready to ship"))
 })
 
+test("phux touch footer opens notes and pastes without implying submit", () => {
+  const store = new WorkspaceStore("test-phux-touch")
+  store.present({
+    kind: "markdown", title: "Plan", content: "# Review",
+    origin: { mux: "phux", paneId: "@1", phux: { socket: "/tmp/phux", paneKey: "fake", instance: "1:1" } },
+  })
+  const sent: string[] = []
+  const ui = createBypaneUi(store, "/tmp/test.sock", {
+    onSendFeedback: (_surface, summary) => { sent.push(summary); return { ok: true, via: "phux paste" } },
+  })
+  const app = createTestApp({ columns: 36, rows: 22, mouse: true, theme: bypaneTheme, view: ui.view, keys: ui.keys })
+  function tapLabel(label: string) {
+    const rows = app.screen()
+    const y = rows.findIndex((row) => row.includes(label))
+    assert.notEqual(y, -1, label)
+    app.click(rows[y]!.indexOf(label) + 1, y)
+  }
+  tapLabel("+ Note")
+  app.type("Looks good")
+  app.press("enter")
+  assert.equal(sent.length, 1)
+  assert.match(sent[0]!, /Looks good/)
+  tapLabel("Paste to origin")
+  assert.equal(sent.length, 2)
+  assert.match(app.screen().join("\n"), /Pasted in origin · not submitted/)
+})
+
 test("QuickLook renders binary file card and invokes host opener on 'o'", () => {
   const pdfPath = join(tmpdir(), `bypane-test-${process.pid}.pdf`)
   writeFileSync(pdfPath, Buffer.from("%PDF-1.4\n%fake\n\0\0"))

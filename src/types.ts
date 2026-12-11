@@ -6,9 +6,11 @@ export type SurfaceKind = "markdown" | "file" | "image" | "table" | "chart" | "l
 
 export interface SurfaceOrigin {
   /** Multiplexer kind where the surface was pushed from. */
-  mux?: "rex" | "herdr" | "tmux" | "ghostty" | "standalone"
-  /** Originating Rex block ID (REX_BLOCK), Herdr pane ID (HERDR_PANE_ID), tmux pane ID (TMUX_PANE), or Ghostty terminal surface ID. */
+  mux?: "phux" | "rex" | "herdr" | "tmux" | "ghostty" | "standalone"
+  /** Originating phux pane, Rex block ID (REX_BLOCK), Herdr pane ID (HERDR_PANE_ID), tmux pane ID (TMUX_PANE), or Ghostty terminal surface ID. */
   paneId?: string
+  /** Local phux route and the observed process instance, for feedback only. */
+  phux?: { socket: string; paneKey: string; instance: string }
   /** Optional human-readable label (e.g. "codex", "claude", "shell"). */
   label?: string
   /** Working directory of the caller. */

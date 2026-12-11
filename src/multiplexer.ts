@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { loadConfig } from "./config.ts"
+import { dockPhux, isPhuxPane, pasteToPhux, phuxOrigin, phuxSessionKey } from "./phux.ts"
 import type { SurfaceOrigin } from "./types.ts"
 
 export interface RexIdentity {
@@ -319,15 +320,17 @@ function sanitizeKey(raw: string): string {
 /**
  * Resolves the workspace session key in priority order:
  * 1. explicit `--session` or `BYPANE_SESSION`
- * 2. current Herdr tab (`HERDR_TAB_ID` / `HERDR_PANE_ID`)
- * 3. current Rex window (`rex whoami --json` -> `window_id`)
- * 4. current tmux window (`session_id:window_id`)
- * 5. current Ghostty tab (AppleScript, macOS)
- * 6. stable short hash of `$PWD`
+ * 2. current phux server and session
+ * 3. current Herdr tab (`HERDR_TAB_ID` / `HERDR_PANE_ID`)
+ * 4. current Rex window (`rex whoami --json` -> `window_id`)
+ * 5. current tmux window (`session_id:window_id`)
+ * 6. current Ghostty tab (AppleScript, macOS)
+ * 7. stable short hash of `$PWD`
  */
 export function resolveSessionKey(explicit?: string, fallbackCwd?: string): string {
   const chosen = explicit || process.env.BYPANE_SESSION
   if (chosen) return sanitizeKey(chosen)
+  if (isPhuxPane()) return phuxSessionKey()
 
   const herdr = detectHerdrIdentity()
   if (herdr?.tabId) return `herdr-${sanitizeKey(herdr.tabId)}`
@@ -348,6 +351,7 @@ export function resolveSessionKey(explicit?: string, fallbackCwd?: string): stri
 }
 
 export function detectCallerOrigin(label?: string): SurfaceOrigin {
+  if (isPhuxPane()) return phuxOrigin(label)
   const herdr = detectHerdrIdentity()
   if (herdr?.paneId) {
     return {
@@ -408,7 +412,8 @@ function selfLaunchArgs(session: string): { cmd: string; args: string[] } {
 
 export function canAutoDock(): boolean {
   return Boolean(
-    process.env.HERDR_ENV === "1" ||
+    isPhuxPane() ||
+      process.env.HERDR_ENV === "1" ||
       process.env.HERDR_PANE_ID ||
       process.env.REX_BLOCK ||
       process.env.REX_SERVER ||
@@ -418,13 +423,22 @@ export function canAutoDock(): boolean {
 }
 
 /**
- * Auto-splits a companion pane in Herdr, Rex, tmux, or Ghostty without stealing focus from the agent pane.
+ * Auto-splits a companion pane in phux, Herdr, Rex, tmux, or Ghostty without stealing focus from the agent pane.
  */
 export function autoDockPane(
   session: string,
-): { ok: boolean; via?: "herdr" | "rex" | "tmux" | "ghostty"; error?: string } {
+): { ok: boolean; via?: "phux" | "herdr" | "rex" | "tmux" | "ghostty"; error?: string } {
   const cfg = loadConfig()
   const launch = selfLaunchArgs(session)
+
+  if (isPhuxPane()) {
+    try {
+      dockPhux(cfg, launch)
+      return { ok: true, via: "phux" }
+    } catch (err) {
+      return { ok: false, error: `phux spawn failed: ${(err as Error).message}` }
+    }
+  }
 
   if (process.env.HERDR_ENV === "1" || process.env.HERDR_PANE_ID) {
     try {
@@ -561,7 +575,7 @@ export function autoDockPane(
     }
   }
 
-  return { ok: false, error: "Not inside Herdr, Rex, tmux, or Ghostty; start `bypane` in another split." }
+  return { ok: false, error: "Not inside phux, Herdr, Rex, tmux, or Ghostty; start `bypane` in another split." }
 }
 
 /**
@@ -609,6 +623,14 @@ export function sendToOriginPane(
 ): { ok: boolean; via: string; error?: string } {
   const mux = origin?.mux
   const paneId = origin?.paneId
+  if (origin?.mux === "phux") {
+    try {
+      pasteToPhux(origin, text)
+      return { ok: true, via: "phux paste" }
+    } catch (err) {
+      return { ok: false, via: "phux paste", error: (err as Error).message }
+    }
+  }
   // End with a blank line so consecutive push-backs never glue onto the previous line in chat composers.
   const payload = text.endsWith("\n") ? text : `${text}\n\n`
 
@@ -672,6 +694,9 @@ export function sendToOriginPane(
 export function focusOriginPane(
   origin: SurfaceOrigin | undefined,
 ): { ok: boolean; via: string; error?: string } {
+  if (origin?.mux === "phux") {
+    return { ok: false, via: "phux", error: "Use your phux client's pane controls to focus the origin" }
+  }
   if (origin?.mux === "herdr" && origin.paneId) {
     try {
       execFileSync("herdr", ["agent", "focus", origin.paneId], {

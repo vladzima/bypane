@@ -133,6 +133,25 @@ npx @bypane/cli --demo
 bypane app examples/spring-studio.ts --id spring --title "Spring Studio"
 ```
 
+## phux integration
+
+Run `bypane setup` from a [phux](https://github.com/no-phux/phux) pane, or run
+`bypane md 'Review this plan'` to try auto-dock directly. Keep `phux` and `node`
+on the pane's `PATH`. New surfaces open a companion to the right or below the
+origin without moving client focus. Panes in one phux session share the companion;
+other sessions and local phux server sockets are isolated. `--session` still
+explicitly overrides automatic grouping.
+
+Feedback goes back through `phux paste --untrusted` to the recorded origin, not the
+focused pane. It is pasted on a single line (line breaks become ` · `); Enter is
+never sent. Feedback is refused if the originating pane is gone or its process
+has changed. Use your phux client's pane controls to return to the origin: `g`
+cannot choose a phux client to focus. In Rune mobile builds with companion
+support, turn on **Settings → Labs → bypane companion** for a one-tap shortcut
+to open bypane and return to its launch pane. Inside
+bypane, tap **Note** or **Paste to origin** in the footer. Auto-dock does not
+support left or above.
+
 ## Smooth Rex, Herdr, tmux & Ghostty Integration
 
 `bypane` works in any terminal and integrates natively with [Rex](https://superlogical.com/rex), [Herdr](https://herdr.dev), tmux, and [Ghostty](https://ghostty.org) on macOS:
