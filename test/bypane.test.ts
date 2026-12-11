@@ -24,7 +24,7 @@ import {
   parseHarnessHookPayload,
   removeHookTarget,
 } from "../src/hooks.ts"
-import { sendIpc, startIpcServer } from "../src/ipc.ts"
+import { MAX_SOCKET_PATH_BYTES, sendIpc, socketPathFor, startIpcServer } from "../src/ipc.ts"
 import { handleMcpToolCall } from "../src/mcp.ts"
 import { discoverMcpTargets, removeMcpTarget } from "../src/mcp-register.ts"
 import {
@@ -1754,5 +1754,52 @@ test("Hook auto-open triggers once on first substantive event, stays closed afte
     } catch {
       // Ignore.
     }
+  }
+})
+
+test("socketPathFor caps Unix socket paths at MAX_SOCKET_PATH_BYTES", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bypane-sock-test-"))
+  try {
+    // 1. Short session keeps its readable filename when the full path fits.
+    const shortDir = join(root, "s")
+    mkdirSync(shortDir, { recursive: true })
+    const shortPath = socketPathFor("work", shortDir)
+    assert.ok(shortPath.endsWith("/work.sock"))
+    assert.ok(Buffer.byteLength(shortPath, "utf8") <= MAX_SOCKET_PATH_BYTES)
+
+    // 2. Long Rex-style UUID session in a ~49-byte macOS-like tmpdir hashes to <12hex>.sock.
+    const macLikeBase = join(root, "a".repeat(Math.max(1, 49 - root.length - 1)))
+    mkdirSync(macLikeBase, { recursive: true })
+    const rexSession = "rex-window_01a2522f-e799-75d4-90e7-5fe2a2c3c77d"
+    const rexPath = socketPathFor(rexSession, macLikeBase)
+    assert.ok(Buffer.byteLength(rexPath, "utf8") <= MAX_SOCKET_PATH_BYTES)
+    assert.match(rexPath, /\/[0-9a-f]{12}\.sock$/)
+    assert.equal(rexPath, socketPathFor(rexSession, macLikeBase))
+
+    // Two distinct sessions sharing the same first 72 characters produce distinct hashed paths.
+    const longA = `${"x".repeat(72)}-a`
+    const longB = `${"x".repeat(72)}-b`
+    assert.notEqual(socketPathFor(longA, macLikeBase), socketPathFor(longB, macLikeBase))
+
+    // 3. Extremely long baseDir (> 85 bytes) falls back to /tmp/bypane-<uid>/<12hex>.sock.
+    const deepBase = join(root, "d".repeat(30), "e".repeat(30), "f".repeat(30))
+    mkdirSync(deepBase, { recursive: true })
+    const fallbackPath = socketPathFor(rexSession, deepBase)
+    assert.ok(Buffer.byteLength(fallbackPath, "utf8") <= MAX_SOCKET_PATH_BYTES)
+    assert.ok(fallbackPath.startsWith("/tmp/bypane-"))
+    assert.match(fallbackPath, /\/[0-9a-f]{12}\.sock$/)
+
+    // 4. Real IPC server + client round-trip works with a Rex-length UUID session key.
+    const liveSession = `rex-window_01a2522f-e799-75d4-90e7-${String(process.pid).padStart(12, "0")}`
+    const server = startIpcServer(liveSession, (req) => ({ id: req.id, ok: true, data: { pong: true } }))
+    try {
+      assert.ok(Buffer.byteLength(server.path, "utf8") <= MAX_SOCKET_PATH_BYTES)
+      const res = await sendIpc(liveSession, { id: "ping-1", op: "ping" }, { autoDock: false, timeoutMs: 2000 })
+      assert.equal(res.ok, true)
+    } finally {
+      server.close()
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

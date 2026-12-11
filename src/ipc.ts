@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from "node:fs"
 import { createConnection, createServer, type Server, type Socket } from "node:net"
 import { tmpdir } from "node:os"
@@ -6,9 +7,16 @@ import { loadConfig } from "./config.ts"
 import { autoDockPane, canAutoDock } from "./multiplexer.ts"
 import type { IpcRequest, IpcResponse } from "./types.ts"
 
-export function socketDir(): string {
+/**
+ * Maximum usable UTF-8 byte length for a Unix domain socket path.
+ * macOS/BSD define `sizeof(sockaddr_un.sun_path)` as 104 bytes including the NUL terminator
+ * (Linux allows 108 / 107). A single 103-byte cap covers all Unix platforms.
+ */
+export const MAX_SOCKET_PATH_BYTES = 103
+
+export function socketDir(baseDir = tmpdir()): string {
   const uid = process.getuid?.() ?? 0
-  const dir = join(tmpdir(), `bypane-${uid}`)
+  const dir = join(baseDir, `bypane-${uid}`)
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   try {
     chmodSync(dir, 0o700)
@@ -18,9 +26,21 @@ export function socketDir(): string {
   return dir
 }
 
-export function socketPathFor(session: string): string {
+export function socketPathFor(session: string, baseDir?: string): string {
+  const dir = socketDir(baseDir)
   const safe = session.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 72)
-  return join(socketDir(), `${safe}.sock`)
+  const candidate = join(dir, `${safe}.sock`)
+  if (Buffer.byteLength(candidate, "utf8") <= MAX_SOCKET_PATH_BYTES) {
+    return candidate
+  }
+
+  const hash = createHash("sha256").update(session).digest("hex").slice(0, 12)
+  const hashed = join(dir, `${hash}.sock`)
+  if (Buffer.byteLength(hashed, "utf8") <= MAX_SOCKET_PATH_BYTES) {
+    return hashed
+  }
+
+  return join(socketDir("/tmp"), `${hash}.sock`)
 }
 
 function createLineParser(onLine: (line: string) => void): (chunk: Buffer | Uint8Array) => void {
